@@ -137,11 +137,22 @@ function decide(ctx: OrgContext, action: string, resource: ResourceContext): Aut
     return { decision: "allow", rule: "role.evidence.read" };
   }
 
-  // 9. Ledger / audit-trail visibility — everyone except viewer (staff).
+  // 9. Ledger / audit-trail visibility — everyone except viewer (staff), with
+  //    one deliberate carve-out: a viewer MAY look up the audit trail for a
+  //    single request they themselves were the actor on (resource.ownerUserId
+  //    set to that request's actor id by the caller). This is not a general
+  //    "browse the firm's audit log" grant — it's what makes the product's
+  //    central mechanic work: a staff member who is denied an action (e.g.
+  //    trying to certify without authority) can see, in their own words, that
+  //    the denial was real, logged, and why — without being able to browse
+  //    anyone else's activity. See docs/PLAN.md §9, the demo's denial step.
   if ((noun === "ledger" || noun === "audit") && isRead) {
-    return role === "viewer"
-      ? { decision: "deny", rule: "role.ledger.viewer_denied" }
-      : { decision: "allow", rule: "role.ledger.read" };
+    if (role === "viewer") {
+      return resource.ownerUserId && resource.ownerUserId === ctx.user.id
+        ? { decision: "allow", rule: "role.ledger.viewer_own_request" }
+        : { decision: "deny", rule: "role.ledger.viewer_denied" };
+    }
+    return { decision: "allow", rule: "role.ledger.read" };
   }
 
   // 10. Generic reads — every active member of the org may read (org/member reads included).

@@ -244,9 +244,11 @@ export interface CertifyInput {
   requestId?: string | null;
 }
 
+export type CertifyErrorCode = "forbidden" | "not_found" | "precondition_failed" | "invalid_input" | "conflict";
+
 export type CertifyResult =
   | { ok: true; versionId: string; contentHash: string; certifiedAt: Date }
-  | { ok: false; error: string; items?: PreconditionItem[] };
+  | { ok: false; code: CertifyErrorCode; error: string; items?: PreconditionItem[] };
 
 export async function certifyVersion(input: CertifyInput): Promise<CertifyResult> {
   const { ctx } = input;
@@ -258,33 +260,33 @@ export async function certifyVersion(input: CertifyInput): Promise<CertifyResult
   // reject the request has already passed.
   const authz = await authorize(ctx, "version.certify", { id: input.versionId });
   if (authz.decision === "deny") {
-    return { ok: false, error: "Only Owner or Admin roles can certify a manual." };
+    return { ok: false, code: "forbidden", error: "Only Owner or Admin roles can certify a manual." };
   }
 
   const pre = await checkCertificationPreconditions(ctx.org.id, input.versionId);
-  if (!pre.found) return { ok: false, error: "This manual version could not be found." };
-  if (!pre.ok) return { ok: false, error: "Certification preconditions are not met yet.", items: pre.items };
+  if (!pre.found) return { ok: false, code: "not_found", error: "This manual version could not be found." };
+  if (!pre.ok) return { ok: false, code: "precondition_failed", error: "Certification preconditions are not met yet.", items: pre.items };
 
   const typed = input.typedFullName.trim().toLowerCase();
   const actual = (ctx.user.name ?? "").trim().toLowerCase();
   if (!typed || !actual || typed !== actual) {
-    return { ok: false, error: "The typed full name must exactly match the name on your account profile." };
+    return { ok: false, code: "invalid_input", error: "The typed full name must exactly match the name on your account profile." };
   }
 
   const stepUp = await consumeStepUp(ctx.user.id, ctx.org.id, "certify", input.stepUpCode);
   if (!stepUp.ok) {
-    return { ok: false, error: "That step-up code is invalid or has expired. Request a new one and try again." };
+    return { ok: false, code: "invalid_input", error: "That step-up code is invalid or has expired. Request a new one and try again." };
   }
 
   const version = await db.query.manualVersions.findFirst({ where: and(eq(manualVersions.id, input.versionId), eq(manualVersions.orgId, ctx.org.id)) });
-  if (!version) return { ok: false, error: "This manual version could not be found." };
-  if (version.status === "certified") return { ok: false, error: "This version is already certified." };
+  if (!version) return { ok: false, code: "not_found", error: "This manual version could not be found." };
+  if (version.status === "certified") return { ok: false, code: "conflict", error: "This version is already certified." };
   if (version.status === "superseded" || version.status === "withdrawn") {
-    return { ok: false, error: `This version is ${version.status} and can no longer be certified.` };
+    return { ok: false, code: "conflict", error: `This version is ${version.status} and can no longer be certified.` };
   }
 
   const manual = await db.query.manuals.findFirst({ where: and(eq(manuals.id, version.manualId), eq(manuals.orgId, ctx.org.id)) });
-  if (!manual) return { ok: false, error: "The parent manual could not be found." };
+  if (!manual) return { ok: false, code: "not_found", error: "The parent manual could not be found." };
 
   const cadence = REVIEW_CADENCE_DAYS[pre.tier];
   const now = new Date();

@@ -68,7 +68,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
 
   if (!result.ok) {
-    return NextResponse.json({ error: result.error, items: result.items ?? null }, { status: 400, headers });
+    const status =
+      result.code === "forbidden" ? 403 : result.code === "not_found" ? 404 : result.code === "conflict" ? 409 : 422;
+    return NextResponse.json({ error: result.error, code: result.code, items: result.items ?? null }, { status, headers });
   }
   return NextResponse.json({ ok: true, versionId: result.versionId, contentHash: result.contentHash, certifiedAt: result.certifiedAt }, { headers });
 }

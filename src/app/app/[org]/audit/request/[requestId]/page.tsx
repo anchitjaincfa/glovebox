@@ -53,11 +53,11 @@ export default async function AuditRequestDetailPage({
   const { org: orgSlug, requestId } = await params;
   const ctx = await getSessionAndOrg(orgSlug);
 
-  const auth = await authorize(ctx, "audit.read", { id: requestId });
-  if (auth.decision === "deny") {
-    return <AccessDenied action="view the audit trail" rule={auth.rule} />;
-  }
-
+  // Fetch first, authorize second: this specific query is already safely
+  // org-scoped (a guessed request id from another tenant can't resolve), and
+  // we need to know WHO the request's actor was before we can apply the
+  // "a viewer may see their own denial" carve-out below. Nothing here is
+  // rendered until authorize() clears it.
   let events: AuditEventRow[] = [];
   let queryFailed = false;
   try {
@@ -93,6 +93,16 @@ export default async function AuditRequestDetailPage({
   } catch (err) {
     console.error("[audit] failed to load request detail", err);
     queryFailed = true;
+  }
+
+  // A request is "the current user's own" only if every event on it was
+  // performed by them — a request that also touched another actor's action
+  // doesn't qualify for the self-view carve-out.
+  const soleActorId = events.length > 0 && events.every((e) => e.actorUserId === events[0].actorUserId) ? events[0].actorUserId : null;
+
+  const auth = await authorize(ctx, "audit.read", { id: requestId, ownerUserId: soleActorId });
+  if (auth.decision === "deny") {
+    return <AccessDenied action="view the audit trail" rule={auth.rule} />;
   }
 
   let snapshotBySeq = new Map<number, typeof snapshots.$inferSelect>();
