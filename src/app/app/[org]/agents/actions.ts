@@ -45,7 +45,7 @@ function fieldErrorsFromZod(error: ZodError): Record<string, string> {
 export async function createAgentFromArchetypeAction(orgSlug: string, archetypeKey: string | null): Promise<ActionResult> {
   const ctx = await resolveOrgContext(orgSlug);
   if (!ctx) return { ok: false, error: "Sign in to this organization to create an agent." };
-  if (!authorize(ctx, "agents:create")) return { ok: false, error: "Your role cannot create agents." };
+  if (!(await authorize(ctx, "agents:create"))) return { ok: false, error: "Your role cannot create agents." };
 
   const { agentId } = await createAgentDraft(ctx.orgId, ctx.userId, archetypeKey);
   revalidatePath(`/app/${orgSlug}/agents`);
@@ -75,7 +75,7 @@ export async function saveIntakeStepAction(
 ): Promise<ActionResult<SaveIntakeStepResult>> {
   const ctx = await resolveOrgContext(orgSlug);
   if (!ctx) return { ok: false, error: "Sign in to this organization to edit this agent." };
-  if (!authorize(ctx, "agents:edit")) return { ok: false, error: "Your role cannot edit agents." };
+  if (!(await authorize(ctx, "agents:edit"))) return { ok: false, error: "Your role cannot edit agents." };
 
   const agent = await getAgentBySlugOrId(ctx.orgId, agentId);
   if (!agent) return { ok: false, error: "Agent not found." };
@@ -154,7 +154,7 @@ export async function saveIntakeStepAction(
 export async function retireAgentAction(orgSlug: string, agentId: string): Promise<ActionResult> {
   const ctx = await resolveOrgContext(orgSlug);
   if (!ctx) return { ok: false, error: "Sign in to this organization to retire an agent." };
-  if (!authorize(ctx, "agents:retire")) return { ok: false, error: "Your role cannot retire agents." };
+  if (!(await authorize(ctx, "agents:retire"))) return { ok: false, error: "Your role cannot retire agents." };
 
   const agent = await getAgentBySlugOrId(ctx.orgId, agentId);
   if (!agent) return { ok: false, error: "Agent not found." };

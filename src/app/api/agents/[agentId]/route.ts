@@ -24,7 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ agen
   const resolved = await ctxFromQuery(req);
   if ("error" in resolved) return resolved.error;
   const { ctx } = resolved;
-  if (!authorize(ctx, "agents:read")) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
+  if (!(await authorize(ctx, "agents:read"))) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
 
   const agent = await getAgentBySlugOrId(ctx.orgId, agentId);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -57,7 +57,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ ag
 
   const ctx = await resolveOrgContext(parsed.data.orgSlug);
   if (!ctx) return NextResponse.json({ error: "Not signed in or not a member of this organization." }, { status: 401 });
-  if (!authorize(ctx, "agents:edit")) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
+  if (!(await authorize(ctx, "agents:edit"))) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
 
   const agent = await getAgentBySlugOrId(ctx.orgId, agentId);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -71,7 +71,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ a
   const resolved = await ctxFromQuery(req);
   if ("error" in resolved) return resolved.error;
   const { ctx } = resolved;
-  if (!authorize(ctx, "agents:retire")) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
+  if (!(await authorize(ctx, "agents:retire"))) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
 
   const agent = await getAgentBySlugOrId(ctx.orgId, agentId);
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });

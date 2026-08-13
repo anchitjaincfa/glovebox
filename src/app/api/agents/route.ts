@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
 
   const ctx = await resolveOrgContext(orgSlug);
   if (!ctx) return NextResponse.json({ error: "Not signed in or not a member of this organization." }, { status: 401 });
-  if (!authorize(ctx, "agents:read")) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
+  if (!(await authorize(ctx, "agents:read"))) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
 
   const agents = await listAgents(ctx.orgId);
   return NextResponse.json({ agents });
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
 
   const ctx = await resolveOrgContext(parsed.data.orgSlug);
   if (!ctx) return NextResponse.json({ error: "Not signed in or not a member of this organization." }, { status: 401 });
-  if (!authorize(ctx, "agents:create")) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
+  if (!(await authorize(ctx, "agents:create"))) return NextResponse.json({ error: "Not authorized." }, { status: 403 });
 
   const { agentId, slug } = await createAgentDraft(ctx.orgId, ctx.userId, parsed.data.archetypeKey ?? null);
   return NextResponse.json({ agentId, slug }, { status: 201 });

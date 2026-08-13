@@ -8,7 +8,7 @@ export default async function NewAgentPage({ params }: { params: Promise<{ org: 
   const { org: orgSlug } = await params;
   const ctx = await resolveOrgContext(orgSlug);
   if (!ctx) return <OrgNotFoundOrUnauthorized />;
-  if (!authorize(ctx, "agents:create")) return <NotAuthorizedForAction action="create agents" />;
+  if (!(await authorize(ctx, "agents:create"))) return <NotAuthorizedForAction action="create agents" />;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">

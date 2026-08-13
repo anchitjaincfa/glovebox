@@ -61,8 +61,8 @@ export default async function AgentOverviewPage({
     : null;
 
   const completedSteps = intakeCompletionCount(answers);
-  const canEdit = authorize(ctx, "agents:edit");
-  const canRetire = authorize(ctx, "agents:retire");
+  const canEdit = await authorize(ctx, "agents:edit");
+  const canRetire = await authorize(ctx, "agents:retire");
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">

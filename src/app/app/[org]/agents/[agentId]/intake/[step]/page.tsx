@@ -19,7 +19,7 @@ export default async function IntakeStepPage({
 
   const ctx = await resolveOrgContext(orgSlug);
   if (!ctx) return <OrgNotFoundOrUnauthorized />;
-  if (!authorize(ctx, "agents:edit")) return <NotAuthorizedForAction action="edit this agent's intake" />;
+  if (!(await authorize(ctx, "agents:edit"))) return <NotAuthorizedForAction action="edit this agent's intake" />;
 
   const agent = await getAgentBySlugOrId(ctx.orgId, agentId);
   if (!agent) notFound();

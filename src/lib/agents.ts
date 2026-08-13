@@ -29,6 +29,7 @@ import {
   type membershipRole,
 } from "@/db/schema";
 import { newId } from "@/lib/ids";
+import { writeAudit, getRequestId, getClientIp, getUserAgent } from "@/lib/audit";
 import { scoreRisk, type RiskFactors, type AutonomyLevel } from "@/lib/risk-tier";
 import { getArchetype, type Archetype } from "@/lib/archetypes";
 import {
@@ -110,10 +111,41 @@ const ROLE_PERMISSIONS: Record<Role, AgentAction[]> = {
   auditor: ["agents:read"],
 };
 
-/** Local minimal role check — see TODO-integrate note at the top of this file. */
-export function authorize(ctx: OrgContext, action: AgentAction): boolean {
-  if (ctx.isReadOnly && action !== "agents:read") return false;
-  return ROLE_PERMISSIONS[ctx.role]?.includes(action) ?? false;
+/**
+ * Role check for the agent register. Kept as a local table (mirrors
+ * src/lib/policy.ts's role matrix) rather than swapped for a call into
+ * policy.ts, to avoid reshaping this module's OrgContext across its many
+ * call sites this late in the build — but it now writes a real audit_events
+ * row for every decision, same as policy.ts does, closing the gap a Codex
+ * review flagged (2026-08-13): mutations here previously left no audit
+ * trail at all, defeating the product's central "everything is logged"
+ * promise. Async now; every call site is already inside an async Server
+ * Component / Server Action / Route Handler.
+ */
+export async function authorize(ctx: OrgContext, action: AgentAction, resourceId?: string): Promise<boolean> {
+  const decision = ctx.isReadOnly && action !== "agents:read" ? false : (ROLE_PERMISSIONS[ctx.role]?.includes(action) ?? false);
+
+  try {
+    const [requestId, ip, userAgent] = await Promise.all([getRequestId(), getClientIp(), getUserAgent()]);
+    await writeAudit({
+      orgId: ctx.orgId,
+      requestId,
+      actorUserId: ctx.userId,
+      actorRole: ctx.role,
+      action,
+      resourceType: "agent",
+      resourceId: resourceId ?? null,
+      decision: decision ? "allow" : "deny",
+      denyReason: decision ? null : ctx.isReadOnly && action !== "agents:read" ? "org.read_only" : "role.agents.denied",
+      policyRule: decision ? "role.agents.allowed" : ctx.isReadOnly && action !== "agents:read" ? "org.read_only" : "role.agents.denied",
+      ip,
+      userAgent,
+    });
+  } catch (err) {
+    console.error("[agents] failed to record audit event for authorize()", { action, err });
+  }
+
+  return decision;
 }
 
 // ================= risk factor <-> agents column mapping =================

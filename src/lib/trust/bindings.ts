@@ -8,7 +8,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { claims, evidenceBindings, evidenceItems } from "@/db/schema";
+import { claims, evidenceBindings, evidenceItems, manualVersions } from "@/db/schema";
 import { newId } from "@/lib/ids";
 import { bindingHash as computeBindingHash } from "@/lib/crypto/hash";
 import { appendSnapshot } from "./ledger";
@@ -30,6 +30,19 @@ export type BindEvidenceResult =
   | { ok: false; error: string };
 
 export async function bindEvidence(input: BindEvidenceInput): Promise<BindEvidenceResult> {
+  // Certified versions are immutable (plan invariant #3). Binding or
+  // unbinding evidence changes claims.satisfied, which is part of what got
+  // certified — allowing it post-certification would let a certified
+  // version silently stop meeting its own preconditions while keeping its
+  // original content hash and signature. (Codex review finding, 2026-08-13.)
+  const versionForBind = await db.query.manualVersions.findFirst({
+    where: and(eq(manualVersions.id, input.versionId), eq(manualVersions.orgId, input.orgId)),
+  });
+  if (!versionForBind) return { ok: false, error: "Manual version not found." };
+  if (versionForBind.status !== "draft" && versionForBind.status !== "in_review") {
+    return { ok: false, error: `This version is ${versionForBind.status} and its evidence bindings can no longer be changed. Edit a section to fork a new draft first.` };
+  }
+
   const evidence = await db.query.evidenceItems.findFirst({
     where: and(eq(evidenceItems.id, input.evidenceItemId), eq(evidenceItems.orgId, input.orgId)),
   });
@@ -99,6 +112,13 @@ export async function unbindEvidence(input: UnbindEvidenceInput): Promise<Unbind
     where: and(eq(evidenceBindings.id, input.bindingId), eq(evidenceBindings.orgId, input.orgId)),
   });
   if (!binding) return { ok: false, error: "Binding not found." };
+
+  const versionForUnbind = await db.query.manualVersions.findFirst({
+    where: and(eq(manualVersions.id, binding.versionId), eq(manualVersions.orgId, input.orgId)),
+  });
+  if (versionForUnbind && versionForUnbind.status !== "draft" && versionForUnbind.status !== "in_review") {
+    return { ok: false, error: `This version is ${versionForUnbind.status} and its evidence bindings can no longer be changed. Edit a section to fork a new draft first.` };
+  }
 
   await db.delete(evidenceBindings).where(eq(evidenceBindings.id, binding.id));
 

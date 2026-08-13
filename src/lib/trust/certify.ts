@@ -27,6 +27,7 @@ import { appendSnapshot } from "./ledger";
 import { writeAttestation } from "./attestations";
 import { expireDueExceptions } from "./exceptions";
 import { computeAckCoverage } from "./acknowledgements";
+import { assembleVersionContent } from "@/lib/manual-content";
 
 const REVIEW_CADENCE_DAYS: Record<1 | 2 | 3, 90 | 180 | 365> = { 1: 90, 2: 180, 3: 365 };
 
@@ -291,7 +292,13 @@ export async function certifyVersion(input: CertifyInput): Promise<CertifyResult
   const cadence = REVIEW_CADENCE_DAYS[pre.tier];
   const now = new Date();
   const reviewDueAt = new Date(now.getTime() + cadence * 24 * 60 * 60 * 1000);
-  const contentHash = canonicalHash(version.content ?? {});
+  // Assemble fresh from version_sections/claims — NEVER trust manual_versions.content,
+  // which is only a point-in-time snapshot and goes stale the moment a section is
+  // edited (src/lib/manual-edit.ts writes straight to version_sections/claims).
+  // This is what's certified, hashed, signed, and later exported — it must be the
+  // same thing a reader actually sees. (Codex review finding, 2026-08-13.)
+  const assembledContent = await assembleVersionContent(ctx.org.id, input.versionId);
+  const contentHash = canonicalHash(assembledContent);
   const signingKeyId = currentSigningKeyId();
   const certSignature = hmacSignHex(contentHash, signingKeyId);
   const statement = certificationStatementText({ agentName: pre.agentName, versionNo: pre.versionNo, certifierName: ctx.user.name ?? ctx.user.email });
@@ -324,6 +331,7 @@ export async function certifyVersion(input: CertifyInput): Promise<CertifyResult
       .update(manualVersions)
       .set({
         status: "certified",
+        content: assembledContent,
         contentHash,
         certifiedAt: now,
         certifiedByUserId: ctx.user.id,

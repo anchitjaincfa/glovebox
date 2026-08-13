@@ -132,3 +132,39 @@ export function scanFieldsForPii(fields: Record<string, string | null | undefine
   }
   return { blocked: findings.length > 0, findings };
 }
+
+/**
+ * Recursively flattens every string leaf of an arbitrary JSON-shaped value
+ * into a dotted-path field map and scans all of it. This is the FINAL gate
+ * — the last thing checked before any payload is sent to the model — and is
+ * deliberately independent of any earlier, narrower scan (e.g. the intake
+ * wizard's step-3-only client check). A Codex review (2026-08-13) found the
+ * per-step scan didn't cover every intake step, agent fields, or evidence
+ * titles, and nothing re-scanned the assembled payload before the model
+ * call — so a value typed anywhere else could reach Anthropic unchecked.
+ * src/app/api/manuals/[id]/generate/route.ts calls this on the full
+ * request payload right before the model call.
+ */
+export function scanValueForPii(value: unknown, pathPrefix = ""): PiiScanResult {
+  const fields: Record<string, string> = {};
+  flattenStrings(value, pathPrefix, fields);
+  return scanFieldsForPii(fields);
+}
+
+function flattenStrings(value: unknown, path: string, out: Record<string, string>): void {
+  if (value == null) return;
+  if (typeof value === "string") {
+    if (value) out[path || "value"] = value;
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") return;
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => flattenStrings(v, path ? `${path}[${i}]` : `[${i}]`, out));
+    return;
+  }
+  if (typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      flattenStrings(v, path ? `${path}.${k}` : k, out);
+    }
+  }
+}

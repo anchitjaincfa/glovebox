@@ -43,6 +43,7 @@ import { authorize } from "@/lib/policy";
 import type { OrgContext, Role } from "@/lib/org-context";
 import { getIntakeAnswers } from "@/lib/agents";
 import { scoreRisk, type RiskScoreBreakdown } from "@/lib/risk-tier";
+import { scanValueForPii } from "@/lib/pii-scan";
 import { ARCHETYPES } from "@/lib/archetypes";
 import { SECTION_SPEC, isSectionRequiredAtTier, type SectionAudience } from "@/lib/manual-sections-spec";
 import { getAnthropicClient, hasAnthropicKey, MissingAnthropicKeyError, DRAFTING_MODEL, computeCostCents } from "@/lib/ai/client";
@@ -318,6 +319,26 @@ async function runGeneration(ctx: OrgContext, agent: typeof agents.$inferSelect,
     intake: answers,
     evidenceOnFile,
   };
+
+  // ---- 3b. FINAL gate before anything reaches the model. Independent of
+  // the intake wizard's client-side, step-3-only check — this scans every
+  // string in the assembled payload (every intake step, agent fields,
+  // evidence titles) and refuses to call Anthropic at all if anything
+  // SSN/TIN/routing/account/card-shaped is present anywhere in it. Pure
+  // regex + checksum, no model call. (Codex review finding, 2026-08-13:
+  // the earlier per-step scan didn't cover this path.)
+  const piiScan = scanValueForPii(userPayload);
+  if (piiScan.blocked) {
+    send({
+      type: "error",
+      message:
+        "This agent's intake appears to contain a literal sensitive value (" +
+        piiScan.findings.map((f) => `${f.label} in "${f.field}"`).join(", ") +
+        ") and generation has been refused. Remove it from the intake before generating — Glovebox never sends " +
+        "literal client SSNs, TINs, account, or card numbers to a model.",
+    });
+    return;
+  }
 
   const client = getAnthropicClient();
   const anthropicStream = client.messages.stream({
