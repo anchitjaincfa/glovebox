@@ -1,0 +1,7 @@
+{
+  "crons": [
+    { "path": "/api/cron/review-due", "schedule": "0 9 * * *" },
+    { "path": "/api/cron/exception-expiry", "schedule": "5 9 * * *" },
+    { "path": "/api/cron/trial-expiry", "schedule": "10 9 * * *" }
+  ]
+}
