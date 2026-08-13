@@ -67,18 +67,35 @@ function isOwnerOrAdmin(role: Role): boolean {
   return role === "owner" || role === "admin";
 }
 
-/** Pure decision logic — no I/O, never throws by construction, but callers still guard it. */
+/**
+ * Pure decision logic — no I/O, never throws by construction, but callers
+ * still guard it. Role-based rules run first so a denial always reports its
+ * MOST SPECIFIC reason (e.g. "you're not an owner/admin", not a generic
+ * "this org is read-only") — the wrapper below only downgrades an
+ * otherwise-ALLOWED write to a read-only denial. This ordering matters for
+ * the product's own demo: the seeded sandbox org is both read-only AND has
+ * its visitor signed in as a viewer, and the denial reason a visitor sees
+ * for "certify" should be the role rule, not the sandbox rule, even though
+ * both are independently true.
+ */
 function decide(ctx: OrgContext, action: string, resource: ResourceContext): AuthorizeResult {
+  const result = decideByRole(ctx, action, resource);
+
+  // Glovebox's own sandbox/read-only enforcement — ONE check, applied last,
+  // and only to override an allow. A role-based deny keeps its own rule.
+  const verb = verbOf(action);
+  const isRead = READ_VERBS.has(verb);
+  if (ctx.org.isReadOnly && !isRead && result.decision === "allow") {
+    return { decision: "deny", rule: "org.read_only" };
+  }
+  return result;
+}
+
+function decideByRole(ctx: OrgContext, action: string, resource: ResourceContext): AuthorizeResult {
   const role = ctx.role;
   const verb = verbOf(action);
   const noun = nounOf(action);
   const isRead = READ_VERBS.has(verb);
-
-  // 1. Glovebox's own sandbox/read-only enforcement — ONE check, applies to
-  //    every org flagged is_read_only, before any role logic runs.
-  if (ctx.org.isReadOnly && !isRead) {
-    return { decision: "deny", rule: "org.read_only" };
-  }
 
   // 2. Certification — owner/admin only. (Step-up re-auth is enforced by the
   //    certification route itself via step-up.ts; this only gates the role.)
