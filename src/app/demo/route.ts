@@ -1,5 +1,6 @@
 import "server-only";
 import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -18,14 +19,14 @@ import { sessions, users } from "@/db/schema";
  * app. No credentials are checked -- this route always signs in as Tom,
  * nothing else, so there's nothing here for a visitor to escalate.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   const [tom] = await db.select().from(users).where(eq(users.email, "tom@harborvance.example")).limit(1);
 
   if (!tom) {
     return NextResponse.redirect(
       new URL(
         "/pilot?note=" + encodeURIComponent("The live demo is being reseeded -- check back shortly, or apply for a pilot slot."),
-        process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"
+        request.url
       )
     );
   }
@@ -51,6 +52,6 @@ export async function GET() {
     expires,
   });
 
-  const target = new URL("/app/harbor-vance/agents?tour=1", process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000");
+  const target = new URL("/app/harbor-vance/agents?tour=1", request.url);
   return NextResponse.redirect(target);
 }
